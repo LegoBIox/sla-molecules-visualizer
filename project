@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Bio Visualizer (3Dmol)</title>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: #0b0f19;
+      color: #e7eaf3;
+      padding: 20px;
+    }
+
+    .container {
+      position: relative;
+      max-width: 1200px;
+      margin: 0 auto;
+      background: #121a2a;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.4);
+      padding: 18px;
+    }
+
+    h1 {
+      text-align: center;
+      margin-bottom: 14px;
+      font-size: 22px;
+      color: #e7eaf3;
+    }
+
+    .controls {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .control-group { display: flex; gap: 10px; align-items: center; }
+
+    input[type="text"] {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #24314d;
+      background: #0b0f19;
+      color: #e7eaf3;
+      width: 160px;
+    }
+
+    input[type="file"] {
+      color: #9aa6c0;
+    }
+
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      background: #2b3856;
+      color: #e7eaf3;
+      cursor: pointer;
+    }
+
+    button:hover { background: #34456b; }
+
+    .style-controls { display: flex; gap: 8px; }
+
+    .style-btn.active {
+      background: #198754;
+    }
+
+    .hint {
+      position: relative;
+      z-index: 10;
+      text-align: center;
+      font-size: 12px;
+      color: #9aa6c0;
+      margin-bottom: 12px;
+    }
+
+    #viewer {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 600px;
+      border-radius: 12px;
+      border: 1px solid #24314d;
+      overflow: hidden;
+      background: #0b0f19;
+    }
+
+    .status {
+      text-align: center;
+      margin-top: 10px;
+      min-height: 18px;
+      font-size: 13px;
+      color: #9aa6c0;
+    }
+
+    .status.success { color: #3ddc97; }
+    .status.error { color: #ff6b6b; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>Mini Bio Visualizer (3Dmol.js)</h1>
+
+    <div class="controls">
+      <div class="control-group">
+        <input id="pdbId" type="text" placeholder="PDB ID (e.g. 6M0J)" value="6M0J" />
+        <button id="loadPdbBtn">Load</button>
+      </div>
+
+      <div class="control-group">
+        <input id="fileInput" type="file" accept=".pdb,.ent,.cif,.mmcif" />
+      </div>
+
+      <div class="style-controls">
+        <button class="style-btn" id="cartoonBtn">Cartoon</button>
+        <button class="style-btn" id="stickBtn">Stick</button>
+        <button class="style-btn" id="sphereBtn">Sphere</button>
+      </div>
+    </div>
+
+    <div class="hint">Drag to rotate · Scroll to zoom · Hover atoms to label</div>
+
+    <div id="viewer"></div>
+    <div class="status" id="status">Ready.</div>
+  </div>
+
+  <!-- 3Dmol -->
+  <script src="https://3dmol.csb.pitt.edu/build/3Dmol-min.js"></script>
+
+  <script>
+    let viewer;
+    let statusEl = document.getElementById("status");
+    let currentPdbId = null;
+
+    let hoverSphere = null;
+    let hoverLabel = null;
+    let lastSerial = null;
+
+    function updateStatus(msg, type="") {
+      statusEl.textContent = msg;
+      statusEl.className = "status " + type;
+    }
+
+    function initViewer() {
+      viewer = $3Dmol.createViewer("viewer", {
+        backgroundColor: 0x0b0f19,
+        defaultcolors: $3Dmol.rasmolElementColors
+      });
+      viewer.render();
+      viewer.resize();
+      viewer.render();
+    }
+
+    function applyDefaultStyles() {
+      viewer.setStyle({}, {});
+      viewer.setStyle({}, { cartoon: { color: "spectrum" } });
+      viewer.setStyle(
+        { hetflag: true, not: { resn: "HOH" } },
+        { stick: { radius: 0.25, colorscheme: "Jmol" } }
+      );
+      viewer.setStyle({ inorganic: true }, { sphere: { radius: 1.0 } });
+      viewer.setStyle({ resn: "HOH" }, {});
+    }
+
+    function clearHover() {
+      if (hoverLabel) viewer.removeLabel(hoverLabel);
+      if (hoverSphere) viewer.removeShape(hoverSphere);
+      hoverLabel = hoverSphere = null;
+      lastSerial = null;
+    }
+
+    function setupHover() {
+      viewer.setHoverable({}, false);
+      viewer.setHoverable({}, true,
+        (atom, viewer) => {
+          if (!atom || atom.serial === lastSerial) return;
+          clearHover();
+          lastSerial = atom.serial;
+
+          hoverSphere = viewer.addSphere({
+            center: atom,
+            radius: 0.8,
+            color: "yellow",
+            opacity: 0.9
+          });
+
+          hoverLabel = viewer.addLabel(
+            `${atom.elem} ${atom.resn} ${atom.resi} (Chain ${atom.chain})`,
+            {
+              position: atom,
+              backgroundColor: "rgba(0,0,0,0.85)",
+              fontColor: "white",
+              fontSize: 12,
+              padding: 4,
+              borderRadius: 6
+            }
+          );
+          viewer.render();
+        },
+        () => {
+          clearHover();
+          viewer.render();
+        }
+      );
+    }
+
+    async function loadPdbFromId(id) {
+      if (!id) return;
+      updateStatus("Loading " + id + "...");
+
+      try {
+        const res = await fetch(`https://files.rcsb.org/download/${id}.pdb`);
+        if (!res.ok) throw new Error("Network error");
+        const pdb = await res.text();
+        loadModel(pdb, "pdb", id);
+      } catch {
+        updateStatus("Failed to load PDB (try upload)", "error");
+      }
+    }
+
+    function loadModel(text, format, name) {
+      viewer.clear();
+      viewer.addModel(text, format);
+      applyDefaultStyles();
+      viewer.zoomTo();
+      viewer.zoom(0.9);
+      viewer.render();
+      viewer.resize();
+      viewer.render();
+      setupHover();
+      currentPdbId = name;
+      updateStatus("Loaded: " + name, "success");
+    }
+
+    function applyStyle(type) {
+      if (!currentPdbId) return;
+      clearHover();
+      viewer.setStyle({}, {});
+      if (type === "cartoon") applyDefaultStyles();
+      if (type === "stick") viewer.setStyle({}, { stick: { radius: 0.25 } });
+      if (type === "sphere") viewer.setStyle({}, { sphere: { radius: 1.0 } });
+      viewer.render();
+    }
+
+    function setActive(btnId) {
+      document.querySelectorAll(".style-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById(btnId).classList.add("active");
+    }
+
+    document.getElementById("loadPdbBtn").onclick = () =>
+      loadPdbFromId(document.getElementById("pdbId").value.trim());
+
+    document.getElementById("pdbId").onkeypress = e =>
+      e.key === "Enter" && loadPdbFromId(e.target.value.trim());
+
+    document.getElementById("fileInput").onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = ev => loadModel(ev.target.result, "pdb", file.name);
+      r.readAsText(file);
+    };
+
+    document.getElementById("cartoonBtn").onclick = () => { applyStyle("cartoon"); setActive("cartoonBtn"); };
+    document.getElementById("stickBtn").onclick = () => { applyStyle("stick"); setActive("stickBtn"); };
+    document.getElementById("sphereBtn").onclick = () => { applyStyle("sphere"); setActive("sphereBtn"); };
+
+    window.onresize = () => { viewer.resize(); viewer.render(); };
+
+    window.onload = () => {
+      initViewer();
+      setActive("cartoonBtn");
+      loadPdbFromId("6M0J");
+    };
+  </script>
+</body>
+</html>
