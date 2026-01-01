@@ -1,1 +1,1 @@
-# sla-covid-projectt
+# sla-molecules-visualizer
